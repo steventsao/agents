@@ -8,6 +8,8 @@ const entries = [
   "src/*.tsx",
   "src/skills/index.ts",
   "src/skills/compile.ts",
+  "src/build/index.ts",
+  "src/build/mesh.tsx",
   "src/chat/index.ts",
   "src/chat/react.tsx",
   "src/chat-sdk/index.ts",

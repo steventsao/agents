@@ -137,6 +137,16 @@
       "import": "./dist/observability/index.js",
       "require": "./dist/observability/index.js"
     },
+    "./build": {
+      "types": "./dist/build/index.d.ts",
+      "import": "./dist/build/index.js",
+      "require": "./dist/build/index.js"
+    },
+    "./build/react": {
+      "types": "./dist/build/mesh.d.ts",
+      "import": "./dist/build/mesh.js",
+      "require": "./dist/build/mesh.js"
+    },
     "./react": {
       "types": "./dist/react.d.ts",
       "import": "./dist/react.js",
@@ -262,6 +272,7 @@
     "build": "tsx ./scripts/build.ts",
     "evals": "(cd evals; evalite)",
     "test": "vitest --run",
+    "test:build": "vitest --project build",
     "test:cli": "vitest --project cli",
     "test:react": "vitest --project react",
     "test:browser": "vitest run --config src/browser-tests/vitest.config.ts",

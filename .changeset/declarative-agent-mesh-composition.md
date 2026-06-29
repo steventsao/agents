@@ -1,0 +1,60 @@
+---
+"agents": minor
+---
+
+Add `agents/build` — compose raw Cloudflare agents into a deployable mesh with a
+declarative React tree.
+
+You keep writing your agents the normal way (`export class Orchestrator extends
+Agent` with real logic). The new `<App>/<Agent of={…}>` primitives *compose* the
+classes you already wrote — they never generate or rewrite class bodies — and
+`composeAgents()` derives the wiring around them:
+
+```tsx
+import { Agent, App, composeAgents } from "agents/build";
+import { Orchestrator, Planner, Writer } from "./agents";
+
+const mesh = composeAgents(
+  <App name="research-mesh">
+    <Agent of={Orchestrator}>
+      <Agent of={Planner} />
+      <Agent of={Writer} />
+    </Agent>
+  </App>
+);
+
+export { Orchestrator, Planner, Writer };   // mesh.classes lists these
+export default { fetch: mesh.fetch };        // routes via routeAgentRequest
+```
+
+From one declaration you get:
+
+- **`mesh.fetch`** — a worker entry that routes requests to the composed agents
+  (lazily loads `routeAgentRequest`, so `agents/build` stays import-pure).
+- **`mesh.toWrangler()`** — the `durable_objects` bindings + migrations, derived
+  from the tree so the mesh is the single source of truth. Direct children of
+  `<App>` are roots (bound Durable Objects); nested `<Agent>`s are sub-agents
+  resolved as facets and get no binding.
+- **`mesh.classes`** — every class to re-export from the worker (roots +
+  sub-agents), matching what `ctx.exports` needs for `subAgent()` resolution.
+
+Because the tree is authoritative, an agent can delegate to **its composed
+children** instead of hard-coding them. `composeAgents` stamps each agent's
+declared children onto the class, and `composedChildren(this)` spawns them (as
+sub-agent facets) in declaration order — like rendering `{children}`:
+
+```ts
+class Orchestrator extends Agent<Env, State> {
+  async run(task: string) {
+    let acc: unknown = task;
+    for (const child of await composedChildren(this)) {
+      acc = await (child.stub as { run(x: unknown): Promise<unknown> }).run(acc);
+    }
+    return acc; // reorder/swap children in the JSX — no change here
+  }
+}
+```
+
+A companion client component, `AgentMesh` from `agents/build/react`, composes the
+same declaration into live `useAgent` connections (one socket per root agent),
+keyed by class name. New runnable example: `examples/agent-mesh`.

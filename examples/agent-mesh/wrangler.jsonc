@@ -1,0 +1,24 @@
+{
+  // The durable_objects + migrations below are exactly what
+  // `mesh.toWrangler()` derives from the <App> declaration in src/mesh.tsx —
+  // the composition is the single source of truth for the bindings. Only the
+  // root Orchestrator is bound; Planner and Writer resolve as facets.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "agent-mesh",
+  "main": "src/server.ts",
+  "compatibility_date": "2026-06-11",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/agents/*"]
+  },
+  "durable_objects": {
+    "bindings": [{ "class_name": "Orchestrator", "name": "Orchestrator" }]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["Orchestrator"]
+    }
+  ]
+}
