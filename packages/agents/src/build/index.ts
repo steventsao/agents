@@ -41,6 +41,7 @@ import {
   type AgentClass,
   type ComposeDiagnostic,
   type ComposedAgent,
+  type MeshRoot,
   pascalCase
 } from "./plan";
 import {
@@ -53,7 +54,12 @@ import {
 
 export { App, Agent, Tool } from "./react";
 export type { AppProps, AgentProps, ToolProps, AgentMethod } from "./react";
-export type { AgentClass, ComposedAgent, ComposeDiagnostic } from "./plan";
+export type {
+  AgentClass,
+  ComposedAgent,
+  ComposeDiagnostic,
+  MeshRoot
+} from "./plan";
 
 /** Compatibility date `toWrangler()` emits when the declaration doesn't set one. */
 export const DEFAULT_COMPATIBILITY_DATE = "2026-06-11";
@@ -127,6 +133,12 @@ export interface AgentMeshComposition {
   agents: ComposedAgent[];
   /** Root agents — the ones that get Durable Object bindings. */
   roots: ComposedAgent[];
+  /**
+   * The client-safe slice: app name + plain root descriptors (no class refs).
+   * Hand `manifest.roots` to `<AgentMesh>` in the browser without importing the
+   * agent classes (which would drag the Worker-only SDK into the client bundle).
+   */
+  manifest: { app: { name: string }; roots: MeshRoot[] };
   /** Every unique class to re-export from the worker entry (roots + sub-agents). */
   classes: AgentClass[];
   diagnostics: ComposeDiagnostic[];
@@ -250,6 +262,14 @@ export function composeAgents(element: ReactNode): AgentMeshComposition {
     app: { name: appName, compatibilityDate },
     agents,
     roots,
+    manifest: {
+      app: { name: appName },
+      roots: roots.map((r) => ({
+        className: r.className,
+        route: r.route,
+        name: r.name
+      }))
+    },
     classes,
     diagnostics,
     ok,
@@ -301,6 +321,111 @@ export function composeAgents(element: ReactNode): AgentMeshComposition {
 /** The app name a composition lowers to (PascalCase), handy for tooling. */
 export function appClassName(composition: AgentMeshComposition): string {
   return pascalCase(composition.app.name);
+}
+
+/** A user's existing wrangler config (the parsed JSON/TOML), treated as source of truth. */
+export type WranglerConfigInput = Record<string, unknown>;
+
+export interface MergeWranglerOptions {
+  /** Worker entry to set if the existing config has none. Defaults to `"src/server.ts"`. */
+  main?: string;
+}
+
+export interface MergeWranglerResult {
+  /** The merged config — the user's, with the mesh's bindings + migration layered in. */
+  config: WranglerConfigInput;
+  /** Root agents newly added as Durable Object bindings this merge. */
+  addedBindings: string[];
+  /** Root classes given a new migration this merge (empty if all were already migrated). */
+  migratedClasses: string[];
+  /** The migration tag appended, or null if no new migration was needed. */
+  migrationTag: string | null;
+}
+
+/**
+ * Merge a mesh into an EXISTING wrangler config — the way you add agents to an app
+ * that already ships. Modeled on Flue's wrangler-merge: the user's config is the
+ * source of truth; this only *contributes* the mesh's root Durable Object bindings
+ * and an additive migration for classes not yet migrated, and ensures
+ * `nodejs_compat`. Everything else is left untouched.
+ *
+ * Non-destructive by design: it never edits or removes existing bindings or
+ * migrations. A binding whose name already exists but points at a different class
+ * is a conflict (thrown), not a silent overwrite. Removing an old agent's Durable
+ * Object is a deliberate `deleted_classes` migration you write yourself — this
+ * helper won't guess it.
+ *
+ *   import { readWranglerConfig } from "…";        // your loader (or wrangler's)
+ *   const merged = mergeMeshIntoWrangler(existing, mesh);
+ *   await writeWranglerConfig(merged.config);
+ */
+export function mergeMeshIntoWrangler(
+  existing: WranglerConfigInput,
+  composition: AgentMeshComposition,
+  options: MergeWranglerOptions = {}
+): MergeWranglerResult {
+  const config: WranglerConfigInput = { ...existing };
+
+  if (typeof config.main !== "string" || config.main.length === 0) {
+    config.main = options.main ?? "src/server.ts";
+  }
+  if (typeof config.compatibility_date !== "string") {
+    config.compatibility_date = composition.app.compatibilityDate;
+  }
+  const flags = Array.isArray(config.compatibility_flags)
+    ? config.compatibility_flags.filter(
+        (f): f is string => typeof f === "string"
+      )
+    : [];
+  if (!flags.includes("nodejs_compat")) flags.push("nodejs_compat");
+  config.compatibility_flags = flags;
+
+  // --- Durable Object bindings: add roots that aren't already bound ---
+  const existingDo =
+    typeof config.durable_objects === "object" &&
+    config.durable_objects !== null
+      ? (config.durable_objects as { bindings?: unknown })
+      : {};
+  const existingBindings = Array.isArray(existingDo.bindings)
+    ? (existingDo.bindings as { name?: string; class_name?: string }[])
+    : [];
+  const byName = new Map(existingBindings.map((b) => [b.name, b]));
+  const addedBindings: string[] = [];
+  for (const root of composition.roots) {
+    const existingBinding = byName.get(root.className);
+    if (existingBinding) {
+      if (existingBinding.class_name !== root.className) {
+        throw new Error(
+          `[agents/build] wrangler binding "${root.className}" already exists with class_name "${existingBinding.class_name}", but the mesh needs it bound to "${root.className}". Rename one of them.`
+        );
+      }
+      continue; // already bound to the right class — leave it
+    }
+    existingBindings.push({ name: root.className, class_name: root.className });
+    addedBindings.push(root.className);
+  }
+  config.durable_objects = { ...existingDo, bindings: existingBindings };
+
+  // --- Migrations: append one for root classes not yet migrated (additive) ---
+  const migrations = Array.isArray(config.migrations)
+    ? (config.migrations as { tag?: string; new_sqlite_classes?: string[] }[])
+    : [];
+  const alreadyMigrated = new Set(
+    migrations.flatMap((m) =>
+      Array.isArray(m.new_sqlite_classes) ? m.new_sqlite_classes : []
+    )
+  );
+  const migratedClasses = composition.roots
+    .map((r) => r.className)
+    .filter((c) => !alreadyMigrated.has(c));
+  let migrationTag: string | null = null;
+  if (migratedClasses.length > 0) {
+    migrationTag = `v${migrations.length + 1}`;
+    migrations.push({ tag: migrationTag, new_sqlite_classes: migratedClasses });
+    config.migrations = migrations;
+  }
+
+  return { config, addedBindings, migratedClasses, migrationTag };
 }
 
 /**

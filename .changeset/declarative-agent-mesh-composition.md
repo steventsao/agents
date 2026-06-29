@@ -37,6 +37,16 @@ From one declaration you get:
   resolved as facets and get no binding.
 - **`mesh.classes`** — every class to re-export from the worker (roots +
   sub-agents), matching what `ctx.exports` needs for `subAgent()` resolution.
+- **`mesh.manifest`** — the client-safe slice (app name + plain `{className,
+route, name}` roots, no class refs) to hand to `<AgentMesh>` in the browser
+  without dragging the Worker-only SDK into the client bundle.
+
+To add a mesh to an app that **already ships**, `mergeMeshIntoWrangler(existing,
+mesh)` layers the mesh's bindings + an _additive_ migration into the user's
+existing wrangler config (the user's config stays the source of truth; existing
+bindings/migrations are never edited, name conflicts throw instead of
+overwriting). This is the Flue-style "wrangler merge" — the primitive an `agents
+deploy` CLI command would call to migrate an existing app.
 
 Because the tree is authoritative, an agent can delegate to **its composed
 children** instead of hard-coding them. `composeAgents` stamps each agent's

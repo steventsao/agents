@@ -48,6 +48,17 @@ export interface ComposeDiagnostic {
   className?: string;
 }
 
+/**
+ * A serializable root descriptor — the client-safe slice of a root agent (no
+ * class reference). `mesh.manifest.roots` is made of these so a browser bundle
+ * can drive `<AgentMesh>` without importing the agent classes (and the whole SDK).
+ */
+export interface MeshRoot {
+  className: string;
+  route: string;
+  name: string;
+}
+
 // --- name derivation -------------------------------------------------------
 
 function words(value: string): string[] {

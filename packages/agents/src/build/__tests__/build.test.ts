@@ -5,7 +5,8 @@ import {
   App,
   appClassName,
   composeAgents,
-  composedChildren
+  composedChildren,
+  mergeMeshIntoWrangler
 } from "../index";
 
 // Uses createElement (not JSX) so the test needs no JSX transform config. The
@@ -226,10 +227,10 @@ describe("composeAgents", () => {
       h(
         App,
         { name: "x" },
-        // @ts-expect-error — `of` is required; runtime guard under test.
         h(
           Node,
           { of: Orchestrator },
+          // @ts-expect-error — `of` is required; runtime guard under test.
           h(Node.Tool, {}, h(Node, { of: Planner }))
         )
       )
@@ -324,5 +325,82 @@ describe("composeAgents", () => {
     const mesh = composeAgents(h(App, { name: "empty-mesh" }));
     expect(mesh.diagnostics.map((d) => d.code)).toContain("no_agents");
     expect(appClassName(mesh)).toBe("EmptyMesh");
+  });
+});
+
+describe("mergeMeshIntoWrangler — add a mesh to an existing app (flue-style)", () => {
+  const meshOf = (...classes: { name: string }[]) =>
+    composeAgents(
+      h(App, { name: "x" }, ...classes.map((c) => h(Node, { of: c as never })))
+    );
+
+  it("layers bindings + an additive migration into an existing config, untouched elsewhere", () => {
+    class Orchestrator {}
+    const existing = {
+      name: "my-app",
+      main: "src/index.ts",
+      compatibility_date: "2026-06-11",
+      compatibility_flags: ["nodejs_compat"],
+      vars: { FOO: "bar" },
+      durable_objects: {
+        bindings: [{ name: "ExistingDO", class_name: "ExistingDO" }]
+      },
+      migrations: [{ tag: "v1", new_sqlite_classes: ["ExistingDO"] }]
+    };
+
+    const { config, addedBindings, migratedClasses, migrationTag } =
+      mergeMeshIntoWrangler(existing, meshOf(Orchestrator));
+
+    // The user's config is the source of truth — untouched fields survive.
+    expect((config as typeof existing).main).toBe("src/index.ts");
+    expect((config as typeof existing).vars).toEqual({ FOO: "bar" });
+    // The mesh's root is appended; the existing binding is preserved.
+    expect((config as typeof existing).durable_objects.bindings).toEqual([
+      { name: "ExistingDO", class_name: "ExistingDO" },
+      { name: "Orchestrator", class_name: "Orchestrator" }
+    ]);
+    // Migration is additive: existing v1 untouched, a new v2 for the new class.
+    expect((config as typeof existing).migrations).toEqual([
+      { tag: "v1", new_sqlite_classes: ["ExistingDO"] },
+      { tag: "v2", new_sqlite_classes: ["Orchestrator"] }
+    ]);
+    expect(addedBindings).toEqual(["Orchestrator"]);
+    expect(migratedClasses).toEqual(["Orchestrator"]);
+    expect(migrationTag).toBe("v2");
+  });
+
+  it("fills in main + nodejs_compat for a bare config", () => {
+    class Orchestrator {}
+    const { config } = mergeMeshIntoWrangler(
+      { name: "bare" },
+      meshOf(Orchestrator)
+    );
+    const c = config as Record<string, unknown>;
+    expect(c.main).toBe("src/server.ts");
+    expect(c.compatibility_flags).toContain("nodejs_compat");
+    expect(c.compatibility_date).toBe("2026-06-11");
+  });
+
+  it("is idempotent — re-merging an already-wired config adds nothing", () => {
+    class Orchestrator {}
+    const mesh = meshOf(Orchestrator);
+    const first = mergeMeshIntoWrangler({ name: "x" }, mesh);
+    const second = mergeMeshIntoWrangler(first.config, mesh);
+    expect(second.addedBindings).toEqual([]);
+    expect(second.migratedClasses).toEqual([]);
+    expect(second.migrationTag).toBeNull();
+    expect(second.config).toEqual(first.config);
+  });
+
+  it("throws on a binding-name conflict instead of overwriting", () => {
+    class Orchestrator {}
+    const existing = {
+      durable_objects: {
+        bindings: [{ name: "Orchestrator", class_name: "SomethingElse" }]
+      }
+    };
+    expect(() => mergeMeshIntoWrangler(existing, meshOf(Orchestrator))).toThrow(
+      /already exists with class_name "SomethingElse"/
+    );
   });
 });

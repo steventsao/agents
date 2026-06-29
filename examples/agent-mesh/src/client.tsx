@@ -1,15 +1,27 @@
-// The browser half of the same composition.
+// The browser half.
 //
-// `<AgentMesh>` opens one live `useAgent` socket per root agent declared in the
-// mesh and hands them to its children, keyed by class name. We drive the
-// Orchestrator; it fans out to the Planner and Writer sub-agents server-side and
-// streams its state back here.
+// `<AgentMesh>` opens one live `useAgent` socket per root and hands them to its
+// children, keyed by class name. We drive the Orchestrator; it fans out to the
+// Planner and Writer sub-agents server-side and streams its state back here.
+//
+// We pass a plain `roots` manifest (NOT the composition object) so the client
+// never imports the agent classes — that would drag the Worker-only SDK into the
+// browser bundle. On the server this is `mesh.manifest.roots`; here we inline the
+// single root. Only the state shape is imported, as a type (erased at build).
 
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AgentMesh, type AgentConnection } from "agents/build/react";
-import { mesh } from "./mesh";
+import {
+  AgentMesh,
+  type AgentConnection,
+  type MeshRoot
+} from "agents/build/react";
 import type { ResearchState } from "./agents";
+
+// Mirrors mesh.manifest.roots — the route/name are derived from the class name.
+const ROOTS: MeshRoot[] = [
+  { className: "Orchestrator", route: "orchestrator", name: "orchestrator" }
+];
 
 function ResearchPanel({ orchestrator }: { orchestrator?: AgentConnection }) {
   const [topic, setTopic] = useState("Durable Objects");
@@ -59,7 +71,7 @@ function ResearchPanel({ orchestrator }: { orchestrator?: AgentConnection }) {
 
 function App() {
   return (
-    <AgentMesh composition={mesh}>
+    <AgentMesh roots={ROOTS}>
       {(agents) => <ResearchPanel orchestrator={agents.Orchestrator} />}
     </AgentMesh>
   );

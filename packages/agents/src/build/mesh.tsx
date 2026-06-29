@@ -1,24 +1,25 @@
 // Client-side composition.
 //
-// The server composes real agent classes into a deployable mesh (./index). On the
-// client you compose the same declaration into *live connections*: `<AgentMesh>`
-// opens one `useAgent` socket per root agent and hands them to its children, keyed
-// by class name. Same `<App>/<Agent of={…}>` tree, two ends of the wire.
+// `<AgentMesh>` opens one `useAgent` socket per root agent and hands them to its
+// children, keyed by class name. It takes a plain `roots` manifest — NOT the
+// composition object — so a browser bundle never has to import the agent classes
+// (which would pull the whole Worker-only SDK into the client). Get the manifest
+// from `composeAgents(...).manifest.roots` on the server and hand it to the client
+// (inline, via SSR props, or a small endpoint):
 //
 //   import { AgentMesh } from "agents/build/react";
-//   import { mesh } from "./mesh";            // composeAgents(<App>…</App>)
 //
-//   <AgentMesh composition={mesh}>
+//   const roots = [{ className: "Orchestrator", route: "orchestrator", name: "orchestrator" }];
+//   <AgentMesh roots={roots}>
 //     {(agents) => <Board connection={agents.Orchestrator} />}
 //   </AgentMesh>
 //
-// The roots come from a static declaration, so the per-root hook list is stable —
-// `useAgent` is called once per root, in order, every render (rules-of-hooks safe).
+// The roots are static, so the per-root hook list is stable — `useAgent` is called
+// once per root, in order, every render (rules-of-hooks safe).
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { useAgent } from "../react";
-import type { AgentMeshComposition } from "./index";
-import type { ComposedAgent } from "./plan";
+import type { MeshRoot } from "./plan";
 
 /**
  * A live `useAgent` connection in its untyped form: `state` is `unknown` and
@@ -42,21 +43,18 @@ export type AgentConnection = Omit<
 export type MeshConnections = Record<string, AgentConnection>;
 
 export interface AgentMeshProps {
-  /** A composition from `composeAgents(<App>…</App>)`. */
-  composition: AgentMeshComposition;
+  /** The root descriptors from `composeAgents(...).manifest.roots` (plain, client-safe). */
+  roots: MeshRoot[];
   /** Render-prop: receives the live root connections keyed by class name. */
   children: (agents: MeshConnections) => ReactNode;
 }
 
 /**
- * Compose a mesh's root agents into live `useAgent` connections and pass them to
- * `children`. One socket per root; sub-agents (facets) are reached through their
- * root, so they don't get their own top-level connection.
+ * Open one live `useAgent` connection per root and pass them to `children`, keyed
+ * by class name. Sub-agents (facets) are reached through their root, so they don't
+ * get their own top-level connection.
  */
-export function AgentMesh({
-  composition,
-  children
-}: AgentMeshProps): ReactNode {
+export function AgentMesh({ roots, children }: AgentMeshProps): ReactNode {
   const [connections, setConnections] = useState<MeshConnections>({});
   // Memoized so the child effect doesn't re-run every render; the setState bails
   // when the connection identity is unchanged, so this can't loop.
@@ -72,7 +70,7 @@ export function AgentMesh({
   );
   return (
     <>
-      {composition.roots.map((root) => (
+      {roots.map((root) => (
         <RootConnection key={root.className} root={root} onReady={register} />
       ))}
       {children(connections)}
@@ -81,7 +79,7 @@ export function AgentMesh({
 }
 
 interface RootConnectionProps {
-  root: ComposedAgent;
+  root: MeshRoot;
   onReady: (className: string, connection: AgentConnection) => void;
 }
 
@@ -103,3 +101,4 @@ function RootConnection({ root, onReady }: RootConnectionProps): null {
 
 export { App, Agent } from "./react";
 export type { AppProps, AgentProps } from "./react";
+export type { MeshRoot } from "./plan";
