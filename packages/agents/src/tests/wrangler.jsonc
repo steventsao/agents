@@ -186,6 +186,23 @@
         "class_name": "TestSubAgentParent",
         "name": "TestSubAgentParent"
       },
+      // agents/build mesh. Only Orchestrator is a root → it alone goes in
+      // new_sqlite_classes (storage owner), exactly what
+      // composeAgents().toWrangler() emits. Planner/Writer are facets; their
+      // bindings here are test-harness-only (the vitest pool needs them in
+      // ctx.exports as DO classes) — production Workers only export the classes.
+      {
+        "class_name": "Orchestrator",
+        "name": "Orchestrator"
+      },
+      {
+        "class_name": "Planner",
+        "name": "Planner"
+      },
+      {
+        "class_name": "Writer",
+        "name": "Writer"
+      },
       {
         "class_name": "CustomBoundSubAgentParent",
         "name": "CUSTOM_BOUND_SUB_AGENT_PARENT"
@@ -343,6 +360,7 @@
         "TestWaitConnectionsAgent",
         "TestSubAgentParent",
         "CustomBoundSubAgentParent",
+        "Orchestrator",
         "TestMigrationAgent",
         "TestConnectionUriAgent",
         "SpikeSubParent",

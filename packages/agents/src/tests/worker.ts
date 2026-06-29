@@ -70,6 +70,9 @@ export {
   TestMinifiedNameParentAgent
 } from "./agents";
 export { ChatSdkStateAgent } from "./agents";
+// agents/build mesh fixtures: only Orchestrator is bound (see wrangler.jsonc);
+// Planner/Writer are exported-only and resolve as facets via composedChildren.
+export { Orchestrator, Planner, Writer } from "./agents/mesh";
 export { TestRunFiberAgent } from "./agents/run-fiber";
 import type { TestRunFiberAgent } from "./agents/run-fiber";
 
