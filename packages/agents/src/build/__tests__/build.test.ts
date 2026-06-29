@@ -138,6 +138,105 @@ describe("composeAgents", () => {
     expect(await composedChildren(self)).toEqual([]);
   });
 
+  it("scopes sub-agents to parent methods via <Agent.Tool>", async () => {
+    // Orchestrator.research delegates to Planner; Orchestrator.finalize to Writer.
+    const mesh = composeAgents(
+      h(
+        App,
+        { name: "tooled" },
+        h(
+          Node,
+          { of: Orchestrator },
+          h(Node.Tool, { of: "research" }, h(Node, { of: Planner })),
+          h(Node.Tool, { of: "finalize" }, h(Node, { of: Writer }))
+        )
+      )
+    );
+
+    expect(mesh.ok).toBe(true);
+    // Both are still sub-agents of the Orchestrator (one root, two facets).
+    expect(mesh.roots.map((a) => a.className)).toEqual(["Orchestrator"]);
+    expect(mesh.agents.map((a) => a.className).sort()).toEqual([
+      "Orchestrator",
+      "Planner",
+      "Writer"
+    ]);
+    // ...but each carries the tool it was scoped to.
+    const kids = mesh.roots[0].children;
+    expect(kids.map((c) => [c.className, c.tool])).toEqual([
+      ["Planner", "research"],
+      ["Writer", "finalize"]
+    ]);
+
+    const self = {
+      constructor: Orchestrator,
+      subAgent: async (cls: { name: string }, name: string) => ({
+        cls: cls.name,
+        name
+      })
+    };
+    // Tool-scoped delegation: research sees only Planner, finalize only Writer.
+    expect(
+      (await composedChildren(self, "research")).map((c) => c.className)
+    ).toEqual(["Planner"]);
+    expect(
+      (await composedChildren(self, "finalize")).map((c) => c.className)
+    ).toEqual(["Writer"]);
+    // No filter → all children, across tools.
+    expect((await composedChildren(self)).map((c) => c.className)).toEqual([
+      "Planner",
+      "Writer"
+    ]);
+  });
+
+  it("accepts a method reference for the tool (reads its .name)", async () => {
+    class Parent {
+      research() {}
+    }
+    const mesh = composeAgents(
+      h(
+        App,
+        { name: "ref" },
+        h(
+          Node,
+          { of: Parent },
+          h(
+            Node.Tool,
+            { of: Parent.prototype.research },
+            h(Node, { of: Planner })
+          )
+        )
+      )
+    );
+    expect(mesh.ok).toBe(true);
+    expect(mesh.roots[0].children[0].tool).toBe("research");
+  });
+
+  it("flags <Agent.Tool> at the root and a tool with no method", () => {
+    const atRoot = composeAgents(
+      h(
+        App,
+        { name: "x" },
+        h(Node.Tool, { of: "oops" }, h(Node, { of: Planner }))
+      )
+    );
+    expect(atRoot.diagnostics.map((d) => d.code)).toContain("tool_at_root");
+
+    const noMethod = composeAgents(
+      h(
+        App,
+        { name: "x" },
+        // @ts-expect-error — `of` is required; runtime guard under test.
+        h(
+          Node,
+          { of: Orchestrator },
+          h(Node.Tool, {}, h(Node, { of: Planner }))
+        )
+      )
+    );
+    expect(noMethod.diagnostics.map((d) => d.code)).toContain("missing_tool");
+  });
+
   it("honors a custom instance name", () => {
     const mesh = composeAgents(
       h(App, { name: "x" }, h(Node, { of: Orchestrator, name: "lead" }))

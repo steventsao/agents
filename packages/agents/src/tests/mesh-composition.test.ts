@@ -26,18 +26,19 @@ describe("agents/build — composed mesh end to end", () => {
       orchestratorNs,
       "main"
     )) as unknown as {
-      research(topic: string): Promise<MeshState>;
+      run(topic: string): Promise<MeshState>;
     };
-    const result = await orchestrator.research("Durable Objects");
+    const result = await orchestrator.run("Durable Objects");
 
-    // The real run result: Planner filled in steps, Writer filled in the draft —
-    // both reached only because they were composed under the Orchestrator.
+    // The real run result: the `research` tool reached Planner (steps), the
+    // `finalize` tool reached Writer (draft) — each only because it was scoped
+    // to that tool via <Agent.Tool>.
     console.log(
-      "[mesh e2e] research('Durable Objects') ->",
+      "[mesh e2e] run('Durable Objects') ->",
       JSON.stringify(result, null, 2)
     );
 
-    expect(result.ranBy).toEqual(["Planner", "Writer"]);
+    expect(result.ranBy).toEqual(["research:Planner", "finalize:Writer"]);
     expect(result.topic).toBe("Durable Objects");
     expect(result.steps).toEqual([
       "Define Durable Objects",
@@ -49,11 +50,12 @@ describe("agents/build — composed mesh end to end", () => {
     );
   });
 
-  it("reorders the pipeline purely from the declaration (no agent edits)", async () => {
-    // Sanity: the declared child order is what the Orchestrator follows.
-    expect(mesh.roots[0].children.map((c) => c.className)).toEqual([
-      "Planner",
-      "Writer"
+  it("scopes each sub-agent to its parent tool, purely from the declaration", () => {
+    // Sanity: Planner is wired to the `research` tool, Writer to `finalize` —
+    // the methods delegate by tool, the JSX decides which agent backs each.
+    expect(mesh.roots[0].children.map((c) => [c.className, c.tool])).toEqual([
+      ["Planner", "research"],
+      ["Writer", "finalize"]
     ]);
   });
 });

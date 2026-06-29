@@ -7,8 +7,8 @@ and a single `<App>/<Agent of={…}>` declaration wires them together.
 ## The idea
 
 You write the agents ([`src/agents.ts`](src/agents.ts)). The leaves do real work;
-the **root never names its children** — it delegates to whatever was composed
-under it via `composedChildren(this)`, like rendering `{children}`:
+the root **never names its children** — each method (tool) delegates to whatever
+the composition scoped to it via `composedChildren(this, tool)`, like `{children}`:
 
 ```ts
 export class Planner extends Agent<Env> implements MeshStep {
@@ -22,21 +22,34 @@ export class Writer extends Agent<Env> implements MeshStep {
   }
 }
 export class Orchestrator extends Agent<Env, ResearchState> {
-  @callable() async research(topic: string) {
-    let doc = { topic, steps: [], draft: "" };
-    // Whatever was composed under <Agent of={Orchestrator}>, in JSX order.
-    for (const child of await composedChildren(this)) {
+  // The `research` tool runs whatever is composed under it (Planner)…
+  async research(doc) {
+    for (const child of await composedChildren(this, this.research)) {
       doc = await (child.stub as MeshStep).run(doc);
     }
+    return doc;
+  }
+  // …the `finalize` tool runs whatever is composed under it (Writer).
+  async finalize(doc) {
+    for (const child of await composedChildren(this, this.finalize)) {
+      doc = await (child.stub as MeshStep).run(doc);
+    }
+    return doc;
+  }
+  @callable() async run(topic: string) {
+    let doc = { topic, steps: [], draft: "" };
+    doc = await this.research(doc);
+    doc = await this.finalize(doc);
     // …
   }
 }
 ```
 
-Reorder or swap the children in the JSX and the pipeline changes — with no edit
-to `Orchestrator`.
+Swap which agent backs a tool in the JSX and behavior changes — with no edit to
+`Orchestrator`.
 
-Then you **compose** them — once — in [`src/mesh.tsx`](src/mesh.tsx):
+Then you **compose** them — once — in [`src/mesh.tsx`](src/mesh.tsx). `<Agent.Tool>`
+scopes a sub-agent to one of the parent's methods:
 
 ```tsx
 import { Agent, App, composeAgents } from "agents/build";
@@ -45,8 +58,12 @@ import { Orchestrator, Planner, Writer } from "./agents";
 export const mesh = composeAgents(
   <App name="agent-mesh">
     <Agent of={Orchestrator}>
-      <Agent of={Planner} />
-      <Agent of={Writer} />
+      <Agent.Tool of={Orchestrator.prototype.research}>
+        <Agent of={Planner} />
+      </Agent.Tool>
+      <Agent.Tool of={Orchestrator.prototype.finalize}>
+        <Agent of={Writer} />
+      </Agent.Tool>
     </Agent>
   </App>
 );

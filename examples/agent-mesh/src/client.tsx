@@ -33,7 +33,7 @@ function ResearchPanel({ orchestrator }: { orchestrator?: AgentConnection }) {
         <button
           type="button"
           disabled={!orchestrator}
-          onClick={() => orchestrator?.call("research", [topic])}
+          onClick={() => orchestrator?.call("run", [topic])}
         >
           Research
         </button>

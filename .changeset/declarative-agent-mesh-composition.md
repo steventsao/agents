@@ -6,7 +6,7 @@ Add `agents/build` — compose raw Cloudflare agents into a deployable mesh with
 declarative React tree.
 
 You keep writing your agents the normal way (`export class Orchestrator extends
-Agent` with real logic). The new `<App>/<Agent of={…}>` primitives *compose* the
+Agent` with real logic). The new `<App>/<Agent of={…}>` primitives _compose_ the
 classes you already wrote — they never generate or rewrite class bodies — and
 `composeAgents()` derives the wiring around them:
 
@@ -23,8 +23,8 @@ const mesh = composeAgents(
   </App>
 );
 
-export { Orchestrator, Planner, Writer };   // mesh.classes lists these
-export default { fetch: mesh.fetch };        // routes via routeAgentRequest
+export { Orchestrator, Planner, Writer }; // mesh.classes lists these
+export default { fetch: mesh.fetch }; // routes via routeAgentRequest
 ```
 
 From one declaration you get:
@@ -48,10 +48,36 @@ class Orchestrator extends Agent<Env, State> {
   async run(task: string) {
     let acc: unknown = task;
     for (const child of await composedChildren(this)) {
-      acc = await (child.stub as { run(x: unknown): Promise<unknown> }).run(acc);
+      acc = await (child.stub as { run(x: unknown): Promise<unknown> }).run(
+        acc
+      );
     }
     return acc; // reorder/swap children in the JSX — no change here
   }
+}
+```
+
+Sub-agents can also be scoped to a specific parent method (tool) with the
+compound `<Agent.Tool of={method}>`, so each tool delegates to its own
+sub-agents — the "agents as tools" pattern:
+
+```tsx
+<Agent of={Orchestrator}>
+  <Agent.Tool of={Orchestrator.prototype.research}>
+    <Agent of={Planner} />
+  </Agent.Tool>
+  <Agent.Tool of={Orchestrator.prototype.finalize}>
+    <Agent of={Writer} />
+  </Agent.Tool>
+</Agent>
+```
+
+```ts
+async research(doc) {
+  const [planner] = await composedChildren(this, this.research); // just Planner
+}
+async finalize(doc) {
+  const [writer] = await composedChildren(this, "finalize");     // just Writer
 }
 ```
 

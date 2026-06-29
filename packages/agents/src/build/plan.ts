@@ -32,6 +32,11 @@ export interface ComposedAgent {
    * facets, resolved through the parent at runtime, and need no binding.
    */
   isRoot: boolean;
+  /**
+   * The parent method (tool) this agent is scoped to via `<Agent.Tool of={…}>`,
+   * or undefined for a direct child. `composedChildren(parent, tool)` filters on it.
+   */
+  tool?: string;
   /** Declared sub-agents (facets) this agent delegates to. */
   children: ComposedAgent[];
 }

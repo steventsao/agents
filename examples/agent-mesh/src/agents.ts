@@ -61,22 +61,35 @@ export class Writer extends Agent<Env> implements MeshStep {
 }
 
 /**
- * The root agent. It does NOT know about Planner or Writer — it asks the
- * composition for its declared children (Cloudflare facets spawned via
- * `subAgent`) and pipes the document through them in order.
+ * The root agent. It does NOT name Planner or Writer — each method (tool) asks
+ * the composition for the sub-agents scoped to *it* via `<Agent.Tool>` and runs
+ * them. Swap which agent backs a tool in ./mesh with no edit here.
  */
 export class Orchestrator extends Agent<Env, ResearchState> {
   initialState = EMPTY;
 
-  @callable()
-  async research(topic: string): Promise<ResearchState> {
-    this.setState({ ...EMPTY, topic, status: "running" });
-
-    let doc: ResearchDoc = { topic, steps: [], draft: "" };
-    for (const child of await composedChildren(this)) {
+  /** The `research` tool — backed by whatever is composed under it (Planner). */
+  async research(doc: ResearchDoc): Promise<ResearchDoc> {
+    for (const child of await composedChildren(this, this.research)) {
       doc = await (child.stub as MeshStep).run(doc);
     }
+    return doc;
+  }
 
+  /** The `finalize` tool — backed by whatever is composed under it (Writer). */
+  async finalize(doc: ResearchDoc): Promise<ResearchDoc> {
+    for (const child of await composedChildren(this, this.finalize)) {
+      doc = await (child.stub as MeshStep).run(doc);
+    }
+    return doc;
+  }
+
+  @callable()
+  async run(topic: string): Promise<ResearchState> {
+    this.setState({ ...EMPTY, topic, status: "running" });
+    let doc: ResearchDoc = { topic, steps: [], draft: "" };
+    doc = await this.research(doc);
+    doc = await this.finalize(doc);
     const next: ResearchState = { ...doc, status: "done" };
     this.setState(next);
     return next;

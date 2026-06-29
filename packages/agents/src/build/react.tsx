@@ -27,18 +27,24 @@ import type { AgentClass } from "./plan";
 /** Brand so the composer recognizes our primitives even across duplicate module copies. */
 export const AGENT_BUILD_PRIMITIVE = Symbol.for("agents.build.primitive");
 
+type PrimitiveTag = "App" | "Agent" | "Tool";
+
 type Branded<P> = ((props: P) => null) & {
-  [AGENT_BUILD_PRIMITIVE]: "App" | "Agent";
+  [AGENT_BUILD_PRIMITIVE]: PrimitiveTag;
   displayName: string;
 };
 
-function primitive<P>(tag: "App" | "Agent"): Branded<P> {
+function primitive<P>(tag: PrimitiveTag): Branded<P> {
   // Structural only: returns null, so an accidental DOM render is harmless.
   const component = ((_props: P) => null) as Branded<P>;
   component[AGENT_BUILD_PRIMITIVE] = tag;
   component.displayName = tag;
   return component;
 }
+
+/** A parent agent method that sub-agents can be scoped to via `<Agent.Tool>`. */
+// oxlint-disable-next-line typescript/no-explicit-any
+export type AgentMethod = (...args: any[]) => unknown;
 
 export interface AppProps {
   /** App name — used as the worker / wrangler `name`. */
@@ -60,8 +66,29 @@ export interface AgentProps {
   children?: ReactNode;
 }
 
+export interface ToolProps {
+  /**
+   * The parent method (tool) the nested sub-agents are scoped to. Pass a method
+   * reference — `of={Orchestrator.prototype.research}` (instance methods live on
+   * `prototype`) — or the method name as a string, `of="research"`.
+   */
+  of: AgentMethod | string;
+  children?: ReactNode;
+}
+
 /** Top of the tree. Exactly one per composition; its children are the root agents. */
 export const App = primitive<AppProps>("App");
 
-/** Composes one real agent class. Nest `<Agent>` children to declare its sub-agents. */
-export const Agent = primitive<AgentProps>("Agent");
+const AgentBase = primitive<AgentProps>("Agent");
+
+/**
+ * Scope the nested `<Agent>`s to one of the parent agent's methods (a "tool"), so
+ * `composedChildren(this, of)` inside that method returns just those sub-agents.
+ * Used as `<Agent.Tool>` under an `<Agent>`.
+ */
+export const Tool = primitive<ToolProps>("Tool");
+
+/** Composes one real agent class. Nest `<Agent>` children for its sub-agents, or
+ *  `<Agent.Tool of={method}>` to scope sub-agents to a specific parent method. */
+export const Agent = AgentBase as typeof AgentBase & { Tool: typeof Tool };
+Agent.Tool = Tool;

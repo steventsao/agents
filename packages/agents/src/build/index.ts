@@ -43,10 +43,16 @@ import {
   type ComposedAgent,
   pascalCase
 } from "./plan";
-import { AGENT_BUILD_PRIMITIVE, type AgentProps, type AppProps } from "./react";
+import {
+  AGENT_BUILD_PRIMITIVE,
+  type AgentMethod,
+  type AgentProps,
+  type AppProps,
+  type ToolProps
+} from "./react";
 
-export { App, Agent } from "./react";
-export type { AppProps, AgentProps } from "./react";
+export { App, Agent, Tool } from "./react";
+export type { AppProps, AgentProps, ToolProps, AgentMethod } from "./react";
 export type { AgentClass, ComposedAgent, ComposeDiagnostic } from "./plan";
 
 /** Compatibility date `toWrangler()` emits when the declaration doesn't set one. */
@@ -55,17 +61,21 @@ export const DEFAULT_COMPATIBILITY_DATE = "2026-06-11";
 /** Where `composeAgents` stamps an agent's declared children, read by `composedChildren`. */
 export const MESH_CHILDREN: unique symbol = Symbol.for("agents.build.children");
 
-/** One declared child: the real class plus the instance name to address it by. */
+/** One declared child: the real class, the instance name, and the parent tool it's scoped to. */
 export interface ChildDecl {
   agentClass: AgentClass;
   className: string;
   name: string;
+  /** The parent method (tool) this child is scoped to, or undefined for a direct child. */
+  tool?: string;
 }
 
 /** A live child sub-agent stub plus the identity it was composed under. */
 export interface ComposedChild {
   className: string;
   name: string;
+  /** The parent tool this child was scoped to, or undefined for a direct child. */
+  tool?: string;
   /** RPC stub for the child facet, from `this.subAgent(childClass, name)`. */
   stub: unknown;
 }
@@ -152,7 +162,7 @@ export function composeAgents(element: ReactNode): AgentMeshComposition {
     const seen = new Set<string>();
 
     const walk = (node: ReactElement, isRoot: boolean): ComposedAgent[] =>
-      agentChildren(node).map((child) => {
+      childAgentNodes(node, isRoot, diagnostics).map(({ el: child, tool }) => {
         const props = child.props as AgentProps;
         const agentClass = props.of;
         if (typeof agentClass !== "function" || !agentClass.name) {
@@ -197,6 +207,7 @@ export function composeAgents(element: ReactNode): AgentMeshComposition {
           route,
           name: props.name ?? route,
           isRoot,
+          tool,
           children: []
         };
         agents.push(record);
@@ -216,7 +227,8 @@ export function composeAgents(element: ReactNode): AgentMeshComposition {
         agent.children.map((child) => ({
           agentClass: child.agentClass,
           className: child.className,
-          name: child.name
+          name: child.name,
+          tool: child.tool
         }));
     }
     if (agents.length === 0) {
@@ -309,20 +321,36 @@ export function appClassName(composition: AgentMeshComposition): string {
  *     }
  *   }
  *
- * Returns `[]` for an agent with no declared children (or one whose class was
+ * Pass `tool` to get only the children scoped to one of this agent's methods via
+ * `<Agent.Tool of={…}>` — by method reference or name, so each tool delegates to
+ * its own sub-agents:
+ *
+ *   async research(topic: string) {
+ *     const [planner] = await composedChildren(this, this.research);
+ *   }
+ *   async finalize(doc: Doc) {
+ *     const [writer] = await composedChildren(this, "finalize");
+ *   }
+ *
+ * Returns `[]` for an agent with no matching children (or one whose class was
  * never composed). Requires `composeAgents(<App>…)` to have run in the worker —
  * it stamps the child manifest onto each class.
  */
 export async function composedChildren(
-  self: SubAgentHost
+  self: SubAgentHost,
+  tool?: AgentMethod | string
 ): Promise<ComposedChild[]> {
-  const decls =
+  const all =
     (self.constructor as { [MESH_CHILDREN]?: ChildDecl[] })[MESH_CHILDREN] ??
     [];
+  const toolName = typeof tool === "function" ? tool.name : tool;
+  const decls =
+    toolName === undefined ? all : all.filter((d) => d.tool === toolName);
   return Promise.all(
     decls.map(async (decl) => ({
       className: decl.className,
       name: decl.name,
+      tool: decl.tool,
       stub: await self.subAgent(decl.agentClass, decl.name)
     }))
   );
@@ -342,22 +370,68 @@ function dedupeClasses(agents: ComposedAgent[]): AgentClass[] {
 // --- React element walking -------------------------------------------------
 
 /** The primitive tag of an element, or undefined if it isn't one of ours. */
-function tagOf(element: ReactElement): "App" | "Agent" | undefined {
+function tagOf(element: ReactElement): "App" | "Agent" | "Tool" | undefined {
   const type = element.type as { [AGENT_BUILD_PRIMITIVE]?: string } | undefined;
   const tag = type?.[AGENT_BUILD_PRIMITIVE];
-  return tag === "App" || tag === "Agent" ? tag : undefined;
+  return tag === "App" || tag === "Agent" || tag === "Tool" ? tag : undefined;
 }
 
 function asElement(node: ReactNode): ReactElement | null {
   return isValidElement(node) ? (node as ReactElement) : null;
 }
 
-/** Direct `<Agent>` children of a node (fragments flattened, non-agents dropped). */
-function agentChildren(node: ReactElement): ReactElement[] {
-  const out: ReactElement[] = [];
+function elementChildren(node: ReactElement): ReactElement[] {
   const kids = (node.props as { children?: ReactNode }).children;
-  for (const child of Children.toArray(kids)) {
-    if (isValidElement(child) && tagOf(child) === "Agent") out.push(child);
+  return Children.toArray(kids).filter(isValidElement) as ReactElement[];
+}
+
+/** Resolve the tool name from an `<Agent.Tool of={…}>` — method ref (`.name`) or string. */
+function toolName(props: ToolProps): string | undefined {
+  const of = props.of as ToolProps["of"] | undefined;
+  if (typeof of === "string") return of || undefined;
+  if (typeof of === "function") return of.name || undefined;
+  return undefined;
+}
+
+/**
+ * Direct `<Agent>` children of a node, plus `<Agent>`s nested under
+ * `<Agent.Tool of={method}>` tagged with that tool. Fragments flatten; anything
+ * else is dropped. `<Agent.Tool>` only makes sense under an `<Agent>` (it scopes
+ * to a parent method), so one under `<App>` is flagged.
+ */
+function childAgentNodes(
+  node: ReactElement,
+  isRoot: boolean,
+  diagnostics: ComposeDiagnostic[]
+): { el: ReactElement; tool?: string }[] {
+  const out: { el: ReactElement; tool?: string }[] = [];
+  for (const child of elementChildren(node)) {
+    const tag = tagOf(child);
+    if (tag === "Agent") {
+      out.push({ el: child });
+    } else if (tag === "Tool") {
+      if (isRoot) {
+        diagnostics.push({
+          level: "error",
+          code: "tool_at_root",
+          message:
+            "<Agent.Tool> must be nested under an <Agent> — it scopes sub-agents to a parent method, which <App> has none of."
+        });
+        continue;
+      }
+      const tool = toolName(child.props as ToolProps);
+      if (!tool) {
+        diagnostics.push({
+          level: "error",
+          code: "missing_tool",
+          message:
+            "<Agent.Tool of={…}> must reference a parent method (e.g. of={Orchestrator.prototype.research}) or a method name string."
+        });
+      }
+      for (const grandchild of elementChildren(child)) {
+        if (tagOf(grandchild) === "Agent") out.push({ el: grandchild, tool });
+      }
+    }
   }
   return out;
 }
