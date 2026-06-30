@@ -1,20 +1,22 @@
-// The browser half.
+// The browser half — Radix-style: your markup, our state.
 //
-// `<AgentMesh>` opens one live `useAgent` socket per root and hands them to its
-// children, keyed by class name. We drive the Orchestrator; it fans out to the
-// Planner and Writer sub-agents server-side and streams its state back here.
+// `<AgentMesh>` opens one `useAgent` socket per root and exposes them via context.
+// `ResearchPanel` is entirely your own markup; it reads live state with
+// `useMeshAgent("Orchestrator")` and drives the agent with `<AgentTrigger asChild>`,
+// which merges the method call onto your own <button> (Radix `asChild`).
 //
-// We pass a plain `roots` manifest (NOT the composition object) so the client
-// never imports the agent classes — that would drag the Worker-only SDK into the
-// browser bundle. On the server this is `mesh.manifest.roots`; here we inline the
-// single root. Only the state shape is imported, as a type (erased at build).
+// We pass a plain `roots` manifest (NOT the composition object) so the client never
+// imports the agent classes — that would drag the Worker-only SDK into the browser
+// bundle. On the server this is `mesh.manifest.roots`; only the state *type* is
+// imported here (erased at build).
 
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   AgentMesh,
-  type AgentConnection,
-  type MeshRoot
+  AgentTrigger,
+  type MeshRoot,
+  useMeshAgent
 } from "agents/build/react";
 import type { ResearchState } from "./agents";
 
@@ -23,8 +25,9 @@ const ROOTS: MeshRoot[] = [
   { className: "Orchestrator", route: "orchestrator", name: "orchestrator" }
 ];
 
-function ResearchPanel({ orchestrator }: { orchestrator?: AgentConnection }) {
+function ResearchPanel() {
   const [topic, setTopic] = useState("Durable Objects");
+  const orchestrator = useMeshAgent("Orchestrator"); // ← live state, via context
   const state = orchestrator?.state as ResearchState | undefined;
 
   return (
@@ -42,13 +45,15 @@ function ResearchPanel({ orchestrator }: { orchestrator?: AgentConnection }) {
           onChange={(e) => setTopic(e.target.value)}
           style={{ flex: 1, padding: 8 }}
         />
-        <button
-          type="button"
-          disabled={!orchestrator}
-          onClick={() => orchestrator?.call("run", [topic])}
-        >
-          Research
-        </button>
+        {/* asChild: AgentTrigger lends the `run` call to OUR own button. */}
+        <AgentTrigger agent="Orchestrator" call="run" args={[topic]} asChild>
+          <button
+            type="button"
+            style={{ padding: "8px 16px", fontWeight: 600 }}
+          >
+            Research
+          </button>
+        </AgentTrigger>
       </div>
       <p>status: {state?.status ?? "idle"}</p>
       {state?.steps?.length ? (
@@ -72,7 +77,7 @@ function ResearchPanel({ orchestrator }: { orchestrator?: AgentConnection }) {
 function App() {
   return (
     <AgentMesh roots={ROOTS}>
-      {(agents) => <ResearchPanel orchestrator={agents.Orchestrator} />}
+      <ResearchPanel />
     </AgentMesh>
   );
 }

@@ -76,17 +76,33 @@ them. From that one declaration you get:
   `Orchestrator` is bound; `Planner` and `Writer` resolve as facets.
 - **`mesh.classes`** — every class the worker must export (roots + sub-agents).
 
-On the browser ([`src/client.tsx`](src/client.tsx)) the same declaration drives
-the UI through `<AgentMesh>`, which opens one `useAgent` socket per root agent:
+On the browser ([`src/client.tsx`](src/client.tsx)) you write your **own** markup
+— Radix-style. `<AgentMesh>` opens one `useAgent` socket per root and provides
+them via context; read live state with `useMeshAgent`, and drive the agent with
+`<AgentTrigger asChild>`, which merges the method call onto _your_ button:
 
 ```tsx
-import { AgentMesh } from "agents/build/react";
-import { mesh } from "./mesh";
+import { AgentMesh, AgentTrigger, useMeshAgent } from "agents/build/react";
 
-<AgentMesh composition={mesh}>
-  {(agents) => <Panel orchestrator={agents.Orchestrator} />}
+<AgentMesh roots={ROOTS}>
+  <MyPanel />
 </AgentMesh>;
+
+function MyPanel() {
+  const orch = useMeshAgent("Orchestrator"); // ← live state, via context
+  return (
+    <>
+      <pre>{orch?.state?.draft}</pre>
+      <AgentTrigger agent="Orchestrator" call="run" args={[topic]} asChild>
+        <button>Research</button> {/* ← your markup, our behavior */}
+      </AgentTrigger>
+    </>
+  );
+}
 ```
+
+`ROOTS` is the plain `mesh.manifest.roots` (no class refs), so the browser bundle
+never pulls in the Worker-only SDK.
 
 ## Run it
 

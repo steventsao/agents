@@ -88,6 +88,11 @@ async finalize(doc) {
 }
 ```
 
-A companion client component, `AgentMesh` from `agents/build/react`, composes the
-same declaration into live `useAgent` connections (one socket per root agent),
-keyed by class name. New runnable example: `examples/agent-mesh`.
+On the client, `agents/build/react` exposes the mesh Radix-style — your markup,
+our state. `<AgentMesh roots={mesh.manifest.roots}>` opens one `useAgent` socket
+per root and provides them via context; read live state anywhere below with
+`useMeshAgent("Orchestrator")` (`.state`, `.call`, `.setState`). For behavior,
+`<AgentTrigger … asChild>` merges an agent-method call onto your _own_ element via
+a Radix-style `Slot` (composing your handlers/refs/className), instead of
+rendering its own button. State flows through context; behavior through `asChild`
+— the same split Radix uses. New runnable example: `examples/agent-mesh`.
