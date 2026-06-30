@@ -67,18 +67,15 @@ class Orchestrator extends Agent<Env, State> {
 }
 ```
 
-Sub-agents can also be scoped to a specific parent method (tool) with the
-compound `<Agent.Tool of={method}>`, so each tool delegates to its own
-sub-agents — the "agents as tools" pattern:
+A sub-agent can be bound to a specific parent method (tool) with the explicit
+`tool` prop, so each method delegates to its own sub-agents — the "agents as
+tools" pattern. Structure lives in the hierarchy; bindings live in props (no
+wrapper element):
 
 ```tsx
 <Agent of={Orchestrator}>
-  <Agent.Tool of={Orchestrator.prototype.research}>
-    <Agent of={Planner} />
-  </Agent.Tool>
-  <Agent.Tool of={Orchestrator.prototype.finalize}>
-    <Agent of={Writer} />
-  </Agent.Tool>
+  <Agent of={Planner} tool={Orchestrator.prototype.research} />
+  <Agent of={Writer} tool={Orchestrator.prototype.finalize} />
 </Agent>
 ```
 

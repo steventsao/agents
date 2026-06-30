@@ -48,8 +48,9 @@ export class Orchestrator extends Agent<Env, ResearchState> {
 Swap which agent backs a tool in the JSX and behavior changes — with no edit to
 `Orchestrator`.
 
-Then you **compose** them — once — in [`src/mesh.tsx`](src/mesh.tsx). `<Agent.Tool>`
-scopes a sub-agent to one of the parent's methods:
+Then you **compose** them — once — in [`src/mesh.tsx`](src/mesh.tsx). Nesting
+expresses the sub-agent hierarchy; the explicit `tool` prop binds a sub-agent to
+one of the parent's methods (structure in children, bindings in props):
 
 ```tsx
 import { Agent, App, composeAgents } from "agents/build";
@@ -58,12 +59,8 @@ import { Orchestrator, Planner, Writer } from "./agents";
 export const mesh = composeAgents(
   <App name="agent-mesh">
     <Agent of={Orchestrator}>
-      <Agent.Tool of={Orchestrator.prototype.research}>
-        <Agent of={Planner} />
-      </Agent.Tool>
-      <Agent.Tool of={Orchestrator.prototype.finalize}>
-        <Agent of={Writer} />
-      </Agent.Tool>
+      <Agent of={Planner} tool={Orchestrator.prototype.research} />
+      <Agent of={Writer} tool={Orchestrator.prototype.finalize} />
     </Agent>
   </App>
 );

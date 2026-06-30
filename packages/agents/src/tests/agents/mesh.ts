@@ -99,16 +99,8 @@ export const mesh = composeAgents(
     h(
       Node,
       { of: Orchestrator },
-      h(
-        Node.Tool,
-        { of: Orchestrator.prototype.research },
-        h(Node, { of: Planner })
-      ),
-      h(
-        Node.Tool,
-        { of: Orchestrator.prototype.finalize },
-        h(Node, { of: Writer })
-      )
+      h(Node, { of: Planner, tool: Orchestrator.prototype.research }),
+      h(Node, { of: Writer, tool: Orchestrator.prototype.finalize })
     )
   )
 );

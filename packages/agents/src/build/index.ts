@@ -48,12 +48,11 @@ import {
   AGENT_BUILD_PRIMITIVE,
   type AgentMethod,
   type AgentProps,
-  type AppProps,
-  type ToolProps
+  type AppProps
 } from "./react";
 
-export { App, Agent, Tool } from "./react";
-export type { AppProps, AgentProps, ToolProps, AgentMethod } from "./react";
+export { App, Agent } from "./react";
+export type { AppProps, AgentProps, AgentMethod } from "./react";
 export type {
   AgentClass,
   ComposedAgent,
@@ -174,9 +173,19 @@ export function composeAgents(element: ReactNode): AgentMeshComposition {
     const seen = new Set<string>();
 
     const walk = (node: ReactElement, isRoot: boolean): ComposedAgent[] =>
-      childAgentNodes(node, isRoot, diagnostics).map(({ el: child, tool }) => {
+      agentChildren(node).map((child) => {
         const props = child.props as AgentProps;
         const agentClass = props.of;
+        // Tool binding is an explicit prop on the agent it belongs to. A root has
+        // no parent method to bind to, so a tool there is a mistake.
+        const tool = toolName(props.tool);
+        if (tool && isRoot) {
+          diagnostics.push({
+            level: "warning",
+            code: "tool_on_root",
+            message: `<Agent of={${agentClass?.name ?? "?"}} tool="${tool}"> — a root agent has no parent method to bind a tool to; ignoring.`
+          });
+        }
         if (typeof agentClass !== "function" || !agentClass.name) {
           diagnostics.push({
             level: "error",
@@ -219,7 +228,7 @@ export function composeAgents(element: ReactNode): AgentMeshComposition {
           route,
           name: props.name ?? route,
           isRoot,
-          tool,
+          tool: isRoot ? undefined : tool,
           children: []
         };
         agents.push(record);
@@ -495,68 +504,29 @@ function dedupeClasses(agents: ComposedAgent[]): AgentClass[] {
 // --- React element walking -------------------------------------------------
 
 /** The primitive tag of an element, or undefined if it isn't one of ours. */
-function tagOf(element: ReactElement): "App" | "Agent" | "Tool" | undefined {
+function tagOf(element: ReactElement): "App" | "Agent" | undefined {
   const type = element.type as { [AGENT_BUILD_PRIMITIVE]?: string } | undefined;
   const tag = type?.[AGENT_BUILD_PRIMITIVE];
-  return tag === "App" || tag === "Agent" || tag === "Tool" ? tag : undefined;
+  return tag === "App" || tag === "Agent" ? tag : undefined;
 }
 
 function asElement(node: ReactNode): ReactElement | null {
   return isValidElement(node) ? (node as ReactElement) : null;
 }
 
-function elementChildren(node: ReactElement): ReactElement[] {
-  const kids = (node.props as { children?: ReactNode }).children;
-  return Children.toArray(kids).filter(isValidElement) as ReactElement[];
-}
-
-/** Resolve the tool name from an `<Agent.Tool of={…}>` — method ref (`.name`) or string. */
-function toolName(props: ToolProps): string | undefined {
-  const of = props.of as ToolProps["of"] | undefined;
-  if (typeof of === "string") return of || undefined;
-  if (typeof of === "function") return of.name || undefined;
+/** Resolve a `tool` binding — a method reference (its `.name`) or a string. */
+function toolName(tool: AgentMethod | string | undefined): string | undefined {
+  if (typeof tool === "string") return tool || undefined;
+  if (typeof tool === "function") return tool.name || undefined;
   return undefined;
 }
 
-/**
- * Direct `<Agent>` children of a node, plus `<Agent>`s nested under
- * `<Agent.Tool of={method}>` tagged with that tool. Fragments flatten; anything
- * else is dropped. `<Agent.Tool>` only makes sense under an `<Agent>` (it scopes
- * to a parent method), so one under `<App>` is flagged.
- */
-function childAgentNodes(
-  node: ReactElement,
-  isRoot: boolean,
-  diagnostics: ComposeDiagnostic[]
-): { el: ReactElement; tool?: string }[] {
-  const out: { el: ReactElement; tool?: string }[] = [];
-  for (const child of elementChildren(node)) {
-    const tag = tagOf(child);
-    if (tag === "Agent") {
-      out.push({ el: child });
-    } else if (tag === "Tool") {
-      if (isRoot) {
-        diagnostics.push({
-          level: "error",
-          code: "tool_at_root",
-          message:
-            "<Agent.Tool> must be nested under an <Agent> — it scopes sub-agents to a parent method, which <App> has none of."
-        });
-        continue;
-      }
-      const tool = toolName(child.props as ToolProps);
-      if (!tool) {
-        diagnostics.push({
-          level: "error",
-          code: "missing_tool",
-          message:
-            "<Agent.Tool of={…}> must reference a parent method (e.g. of={Orchestrator.prototype.research}) or a method name string."
-        });
-      }
-      for (const grandchild of elementChildren(child)) {
-        if (tagOf(grandchild) === "Agent") out.push({ el: grandchild, tool });
-      }
-    }
+/** Direct `<Agent>` children of a node (fragments flattened, non-agents dropped). */
+function agentChildren(node: ReactElement): ReactElement[] {
+  const kids = (node.props as { children?: ReactNode }).children;
+  const out: ReactElement[] = [];
+  for (const child of Children.toArray(kids)) {
+    if (isValidElement(child) && tagOf(child) === "Agent") out.push(child);
   }
   return out;
 }
