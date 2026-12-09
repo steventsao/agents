@@ -45,7 +45,7 @@ class MockWebSocket {
 }
 
 class MockAi {
-  mode: "socket" | "throw" | "no_socket" = "socket";
+  mode: "socket" | "throw" | "no_socket" | "error_response" = "socket";
   deferRun = false;
   sockets: MockWebSocket[] = [];
   calls: Array<{
@@ -75,6 +75,12 @@ class MockAi {
     }
     if (this.mode === "throw") throw new Error("run failed");
     if (this.mode === "no_socket") return {};
+    if (this.mode === "error_response") {
+      return new Response(
+        JSON.stringify({ name: "AiError", secret: "must-not-leak" }),
+        { status: 429 }
+      );
+    }
     const webSocket = new MockWebSocket();
     this.sockets.push(webSocket);
     return { webSocket: webSocket as unknown as WebSocket };
@@ -140,6 +146,43 @@ describe("WorkersAIFluxSTT", () => {
       expect(fatalErrors).toHaveLength(1);
       expect((fatalErrors[0] as Error).message).toBe(
         "Workers AI Flux STT did not return a WebSocket"
+      );
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
+  it("reports the HTTP status when Workers AI answers with an error response", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ai = new MockAi();
+    ai.mode = "error_response";
+    try {
+      const fatalErrors: unknown[] = [];
+      const session = new WorkersAIFluxSTT(ai).createSession({
+        onFatalError: (error) => fatalErrors.push(error)
+      });
+      if (!session.waitUntilReady) throw new Error("expected readiness method");
+
+      await expect(session.waitUntilReady()).rejects.toThrow(
+        "Workers AI Flux STT did not return a WebSocket (HTTP 429)"
+      );
+      expect(fatalErrors).toHaveLength(1);
+      expect(fatalErrors[0]).toMatchObject({
+        name: "VoiceProviderError",
+        status: 429
+      });
+      expect(errorLog).toHaveBeenCalledWith({
+        component: "FluxSTT",
+        stage: "connection",
+        message: "Flux STT WebSocket upgrade failed",
+        error: expect.objectContaining({
+          name: "VoiceProviderError",
+          message: "Workers AI Flux STT did not return a WebSocket (HTTP 429)",
+          status: 429
+        })
+      });
+      expect(JSON.stringify(errorLog.mock.calls)).not.toContain(
+        "must-not-leak"
       );
     } finally {
       errorLog.mockRestore();
@@ -342,6 +385,44 @@ describe("WorkersAINova3STT", () => {
       expect(fatalErrors).toHaveLength(1);
       expect((fatalErrors[0] as Error).message).toBe(
         "Workers AI Nova-3 STT did not return a WebSocket"
+      );
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
+  it("reports the HTTP status when Workers AI answers with an error response", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ai = new MockAi();
+    ai.mode = "error_response";
+    try {
+      const fatalErrors: unknown[] = [];
+      const session = new WorkersAINova3STT(ai).createSession({
+        onFatalError: (error) => fatalErrors.push(error)
+      });
+      if (!session.waitUntilReady) throw new Error("expected readiness method");
+
+      await expect(session.waitUntilReady()).rejects.toThrow(
+        "Workers AI Nova-3 STT did not return a WebSocket (HTTP 429)"
+      );
+      expect(fatalErrors).toHaveLength(1);
+      expect(fatalErrors[0]).toMatchObject({
+        name: "VoiceProviderError",
+        status: 429
+      });
+      expect(errorLog).toHaveBeenCalledWith({
+        component: "Nova3STT",
+        stage: "connection",
+        message: "Nova-3 STT WebSocket upgrade failed",
+        error: expect.objectContaining({
+          name: "VoiceProviderError",
+          message:
+            "Workers AI Nova-3 STT did not return a WebSocket (HTTP 429)",
+          status: 429
+        })
+      });
+      expect(JSON.stringify(errorLog.mock.calls)).not.toContain(
+        "must-not-leak"
       );
     } finally {
       errorLog.mockRestore();

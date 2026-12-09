@@ -25,6 +25,23 @@ interface AiLike {
   ): Promise<unknown>;
 }
 
+// --- WebSocket upgrade failures ---
+
+/**
+ * Build the error for an `ai.run(..., { websocket: true })` call that answered
+ * without a WebSocket. Workers AI then returns an ordinary error response, such
+ * as 429 during a capacity shortage. Only its HTTP status is kept: the body is
+ * not read, as for a failed TTS request.
+ */
+function missingWebSocketError(
+  message: string,
+  resp: unknown
+): VoiceProviderError {
+  const status = (resp as { status?: unknown } | null | undefined)?.status;
+  if (typeof status !== "number") return new VoiceProviderError(message);
+  return new VoiceProviderError(`${message} (HTTP ${status})`, { status });
+}
+
 // --- TTS ---
 
 export interface WorkersAITTSOptions {
@@ -254,8 +271,9 @@ class FluxSession implements TranscriberSession {
 
       const ws = (resp as { webSocket?: WebSocket }).webSocket;
       if (!ws) {
-        const error = new Error(
-          "Workers AI Flux STT did not return a WebSocket"
+        const error = missingWebSocketError(
+          "Workers AI Flux STT did not return a WebSocket",
+          resp
         );
         logVoiceError({
           component: "FluxSTT",
@@ -604,8 +622,9 @@ class Nova3Session implements TranscriberSession {
 
       const ws = (resp as { webSocket?: WebSocket }).webSocket;
       if (!ws) {
-        const error = new Error(
-          "Workers AI Nova-3 STT did not return a WebSocket"
+        const error = missingWebSocketError(
+          "Workers AI Nova-3 STT did not return a WebSocket",
+          resp
         );
         logVoiceError({
           component: "Nova3STT",
