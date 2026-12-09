@@ -181,6 +181,11 @@ describe("WorkersAIFluxSTT", () => {
           status: 429
         })
       });
+      // Workers Logs serialise the logged object as JSON. An Error there
+      // becomes {}, so the logged error must be a plain object.
+      const logged = JSON.parse(JSON.stringify(errorLog.mock.calls[0][0]));
+      expect(logged.error.message).toContain("(HTTP 429)");
+      expect(logged.error.status).toBe(429);
       expect(JSON.stringify(errorLog.mock.calls)).not.toContain(
         "must-not-leak"
       );
@@ -421,6 +426,11 @@ describe("WorkersAINova3STT", () => {
           status: 429
         })
       });
+      // Workers Logs serialise the logged object as JSON. An Error there
+      // becomes {}, so the logged error must be a plain object.
+      const logged = JSON.parse(JSON.stringify(errorLog.mock.calls[0][0]));
+      expect(logged.error.message).toContain("(HTTP 429)");
+      expect(logged.error.status).toBe(429);
       expect(JSON.stringify(errorLog.mock.calls)).not.toContain(
         "must-not-leak"
       );
