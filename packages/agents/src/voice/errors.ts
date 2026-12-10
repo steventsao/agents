@@ -52,6 +52,34 @@ export function voiceErrorMessage(error: Error, fallback: string): string {
   return message.slice(0, MAX_CLIENT_MESSAGE_LENGTH);
 }
 
+const VOICE_PROVIDER_ERROR_FIELDS = [
+  "code",
+  "status",
+  "closeCode",
+  "closeReason",
+  "wasClean"
+] as const;
+
+/**
+ * Copy an Error into a plain object. Workers Logs and `wrangler tail`
+ * serialise logged objects as JSON, which drops an Error's own `name`,
+ * `message` and `stack` and leaves `{}`. `cause` is left out: it can hold a raw
+ * provider error or event.
+ */
+function serializeVoiceError(error: Error): Record<string, unknown> {
+  const serialized: Record<string, unknown> = {
+    name: error.name,
+    message: error.message
+  };
+  if (error.stack) serialized.stack = error.stack;
+  if (error instanceof VoiceProviderError) {
+    for (const field of VOICE_PROVIDER_ERROR_FIELDS) {
+      if (error[field] !== undefined) serialized[field] = error[field];
+    }
+  }
+  return serialized;
+}
+
 /** Emit one structured object so Workers Logs can extract diagnostic fields. */
 export function logVoiceError(options: VoiceErrorLogOptions): void {
   console.error({
@@ -59,6 +87,6 @@ export function logVoiceError(options: VoiceErrorLogOptions): void {
     stage: options.stage,
     message: options.message,
     ...(options.connectionId ? { connectionId: options.connectionId } : {}),
-    error: options.error
+    error: serializeVoiceError(options.error)
   });
 }

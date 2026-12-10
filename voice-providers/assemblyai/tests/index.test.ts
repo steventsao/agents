@@ -442,7 +442,11 @@ describe("AssemblyAISession — connection errors", () => {
       stage: "connection",
       message: "AssemblyAI connection failed"
     });
-    expect((logRecord as { error: Error }).error).toBe(fatalErrors[0]);
+    // The log holds a plain copy, so its message survives JSON serialisation.
+    expect(JSON.parse(JSON.stringify(logRecord)).error).toMatchObject({
+      name: "Error",
+      message: "AssemblyAI connection failed"
+    });
     const serializedLog = JSON.stringify(logRecord);
     expect(serializedLog).not.toContain("must-not-leak");
     expect(serializedLog).not.toContain("quota exceeded");
